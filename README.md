@@ -7,8 +7,8 @@ Finds highlights in Wuvo's Twitch VODs, cuts 16:9 and 9:16 clips, builds a monta
 | Stage | What | State |
 |---|---|---|
 | 1 | Find new VODs, download chat + audio | built |
-| 2 | Highlight detection (chat spikes, audio loudness, optional kill feed) | next |
-| 3 | Cut 16:9 + 9:16 clips | |
+| 2 | Highlight detection (chat spikes, audio loudness) | built (kill feed comes last) |
+| 3 | Cut 16:9 + 9:16 clips | next |
 | 4 | Montage with music, beat-synced | |
 | 5 | Upload to GitHub Releases, Discord summary | |
 
@@ -61,3 +61,10 @@ python -m clipper.main --vod-url https://www.twitch.tv/videos/123 --keep-files
 - scherroman/mugen: beat-synced cuts with librosa
 - mipacd/auto-clip-tool: chat-spike scoring
 - AntonioCheca/killfeedOW: Overwatch kill feed with OpenCV
+
+## Tuning highlights
+
+Each run writes `scores.csv` next to `highlights.json` in the work folder. Tick *keep files* on a manual run to download them. Each row is one 10-second window with its combined score and per-signal z-scores. Change `highlights.min_score`, the weights, and the padding in `config.yaml` based on what you see.
+
+- **Chat**: weighted messages per window, compared to the whole stream with a median-based z-score. It's shifted back 6 seconds because chat reacts late. Messages containing hype words count extra.
+- **Audio**: the loudest second in each window, compared to the surrounding 5 minutes. A loud game or a quiet menu doesn't skew the rest of the stream.

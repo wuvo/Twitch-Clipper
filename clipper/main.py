@@ -15,6 +15,7 @@ from pathlib import Path
 from . import config as config_mod
 from . import state as state_mod
 from .download import DownloadError, download_audio_chunks, download_chat
+from .highlights import detect, fmt_time
 from .report import Report
 from .twitch import Twitch, Vod, vod_id_from_url
 
@@ -35,7 +36,7 @@ def pending_vods(tw: Twitch, cfg, state: dict) -> list[Vod]:
     return out[: int(cfg.get_path("vods.max_per_run", 2))]
 
 
-def process_vod(vod: Vod, cfg, work: Path, report: Report) -> dict:
+def process_vod(vod: Vod, cfg, work: Path, report: Report, keep_files: bool = False) -> dict:
     """Runs every stage that exists so far. Returns a result dict for state/report."""
     vdir = work / vod.id
     vdir.mkdir(parents=True, exist_ok=True)
@@ -45,6 +46,7 @@ def process_vod(vod: Vod, cfg, work: Path, report: Report) -> dict:
 
     # Stage 1: chat + audio. Chat failure is not fatal: audio alone can still find highlights.
     result: dict = {"title": vod.title, "url": vod.url}
+    chat_path: Path | None = vdir / "chat.json"
     try:
         download_chat(vod.id, vdir / "chat.json", cfg)
         n = len(json.loads((vdir / "chat.json").read_text(encoding="utf-8")).get("comments", []))
@@ -53,13 +55,27 @@ def process_vod(vod: Vod, cfg, work: Path, report: Report) -> dict:
     except DownloadError as e:
         report.add(f"- ⚠️ Chat download failed, continuing with audio only: {str(e).splitlines()[0]}")
         result["chat_messages"] = None
+        chat_path = None
 
     chunks = download_audio_chunks(vod.url, vod.duration_s, vdir / "audio", cfg)
     size_mb = sum(p.stat().st_size for _, p in chunks) / 1e6
     report.add(f"- Audio: {len(chunks)} chunk(s), {size_mb:.0f} MB")
     result["audio_chunks"] = len(chunks)
 
-    # Stage 2+ plug in here (highlight detection, cutting, montage, upload).
+    # Stage 2: highlight detection. Audio chunks are deleted as they're analysed.
+    moments = detect(vod, chat_path, chunks, cfg, vdir, keep_audio=keep_files)
+    report.add(f"- Highlights: {len(moments)}")
+    if moments:
+        report.add("")
+        report.add("| # | Time | Length | Score | Signals |")
+        report.add("|---|---|---|---|---|")
+        for i, m in enumerate(moments, 1):
+            sig = ", ".join(f"{k} {v:+.1f}" for k, v in m.signals.items())
+            report.add(f"| {i} | [{fmt_time(m.start)}]({vod.url}?t={int(m.start)}s) | {m.end - m.start:.0f}s | {m.score:.1f} | {sig} |")
+        report.add("")
+    result["highlights"] = len(moments)
+
+    # Stage 3+ plug in here (cutting, montage, upload).
     return result
 
 
@@ -93,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     save_state = not manual or cfg.get_path("vods.mark_manual_runs_processed", False)
     for vod in vods:
         try:
-            result = process_vod(vod, cfg, work, report)
+            result = process_vod(vod, cfg, work, report, keep_files=args.keep_files)
             if save_state:
                 # "done" is only set once the full pipeline exists (Stage 5); until then the
                 # VOD is recorded as downloaded so later stages can be tested on it.

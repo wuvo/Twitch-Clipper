@@ -30,6 +30,9 @@ highlights:
   max_clip_seconds: 60
   max_clips: 10
   chat_delay_seconds: 6      # chat reacts a few seconds after the moment
+  chat_hype_words: [clip, clipit, pog, poggers, lul, kekw, omg, wtf, holy, insane, nice, gg, "w", ace, team wipe, lmao]
+  chat_hype_word_bonus: 0.5  # each message with a hype word counts as 1.5 messages
+  audio_baseline_minutes: 5  # loudness is compared to the surrounding 5 minutes, not the whole stream
 
 # Used from Stage 3 onward
 cut:
