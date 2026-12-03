@@ -1,0 +1,89 @@
+name: Twitch clipper
+
+on:
+  # The schedule is switched on once the pipeline produces clips (Stage 3).
+  # Until then, test with the manual trigger below.
+  # schedule:
+  #   - cron: "17 */4 * * *"   # every 4 hours
+  workflow_dispatch:
+    inputs:
+      vod_url:
+        description: "Twitch VOD URL to process (leave empty to check the channel for new VODs)"
+        required: false
+        default: ""
+      keep_files:
+        description: "Upload the downloaded chat/audio as a workflow artifact (for debugging)"
+        type: boolean
+        default: false
+
+# Never run two at once: they'd fight over state/processed.json.
+concurrency:
+  group: clipper
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # commit state/processed.json, create releases
+
+jobs:
+  clip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350   # just under the 6h hard limit
+    env:
+      TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
+      TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install ffmpeg, yt-dlp, TwitchDownloaderCLI
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+          pip install -q -r requirements.txt
+          pip install -q -U yt-dlp   # Twitch changes often; always use the newest
+          mkdir -p "$HOME/bin"
+          gh release download -R lay295/TwitchDownloader --pattern '*Linux-x64.zip' -O /tmp/tdl.zip
+          unzip -q -o /tmp/tdl.zip -d "$HOME/bin" && chmod +x "$HOME/bin/TwitchDownloaderCLI"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Optional Twitch cookies (sub-only VODs)
+        env:
+          TWITCH_COOKIES: ${{ secrets.TWITCH_COOKIES }}
+        if: env.TWITCH_COOKIES != ''
+        run: printf '%s' "$TWITCH_COOKIES" > cookies.txt
+
+      - name: Run clipper
+        env:
+          VOD_URL: ${{ inputs.vod_url }}
+          KEEP_FILES: ${{ inputs.keep_files }}
+        run: |
+          ARGS=()
+          if [ -n "$VOD_URL" ]; then ARGS+=(--vod-url "$VOD_URL"); fi
+          if [ "$KEEP_FILES" = "true" ]; then ARGS+=(--keep-files); fi
+          python -m clipper.main "${ARGS[@]}"
+
+      - name: Save processed VOD list
+        if: always()
+        run: |
+          rm -f cookies.txt
+          if git diff --quiet -- state/; then echo "No state changes"; exit 0; fi
+          git config user.name "clipper-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/
+          git commit -m "Update processed VODs [skip ci]"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && exit 0; sleep 5; done
+          echo "::error::Could not push state/processed.json"; exit 1
+
+      - name: Upload debug files
+        if: always() && inputs.keep_files
+        uses: actions/upload-artifact@v4
+        with:
+          name: work-files
+          path: work/
+          retention-days: 3

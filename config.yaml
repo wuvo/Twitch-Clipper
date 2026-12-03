@@ -1,0 +1,55 @@
+# Twitch highlight clipper settings. Edit this file to tune it; no code changes needed.
+
+channel: wuvo                # Twitch login name (lowercase)
+games: [Marvel Rivals, Overwatch]
+
+vods:
+  max_per_run: 2             # VODs processed per scheduled run (keeps runs under the 6h limit)
+  lookback: 20               # how many recent VODs to check
+  min_duration_minutes: 10   # ignore very short VODs
+  mark_manual_runs_processed: false  # manual "run on this URL" tests don't touch state
+
+download:
+  retries: 4                 # attempts per download before giving up
+  retry_wait_seconds: 30     # first wait; doubles each attempt
+  audio_chunk_minutes: 60    # audio is fetched in chunks of this length
+  clip_quality: "best[height<=1080]/best"   # yt-dlp format for clip sections
+
+# Used from Stage 2 onward
+highlights:
+  window_seconds: 10         # bucket size for chat / audio scoring
+  weights:
+    chat: 1.0
+    audio: 1.0
+    killfeed: 0.0            # 0 = off. Optional, built last.
+  min_score: 2.0             # combined z-score needed to count as a highlight
+  merge_gap_seconds: 15      # peaks closer than this become one moment
+  pad_before_seconds: 8
+  pad_after_seconds: 4
+  min_clip_seconds: 15
+  max_clip_seconds: 60
+  max_clips: 10
+  chat_delay_seconds: 6      # chat reacts a few seconds after the moment
+
+# Used from Stage 3 onward
+cut:
+  preset: veryfast
+  crf: 21
+  vertical: true             # also make 9:16 versions
+  vertical_crop_center_x: 0.5   # 0 = left edge, 1 = right edge
+
+# Used from Stage 4 onward
+montage:
+  enabled: true
+  max_clips: 8
+  transition_seconds: 0.4
+  beat_sync: true
+  resolution: [1920, 1080]
+  music_dir: music
+  music_volume: 0.6
+  game_audio_volume: 0.5
+
+# Used from Stage 5 onward
+upload:
+  destination: github_release   # clips + montage go to a GitHub Release per VOD
+  discord_summary: true         # post a summary with links to DISCORD_WEBHOOK_URL (skipped if the secret is missing)
